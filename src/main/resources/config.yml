@@ -1,0 +1,123 @@
+# 未明确注释为（可选）的配置均为必选配置
+
+# 表达式可用变量表（将字面量或 PAPI 变量转换成四则表达式变量）
+# 变量值必须为数值类型
+# 此处不能使用任何此插件提供的 PAPI 变量（使用的话会造成 StackOverflowException 或无法解析）
+# 此处不能使用任何仅支持在线玩家的 PAPI 变量
+# 保留关键字：
+# val: 由所在配置的上下文决定其具体表示的内容
+variables:
+  # 示例：使用常量定义
+  factor: 1.68
+  # 示例：使用 PAPI 定义
+  player_level: '%player_level%'
+
+# 修复相关
+fixers:
+- # 修订号（LONG）
+  # 用于标记和防止同一项修订被重复应用于单个物品
+  # 推荐使用 /spirit-fix ping 生成时间戳
+  id: 1774587728946
+  transformers:
+  - # 名称匹配模式（正则表达式）
+    pattern: "灵环"
+    # 名称类型（枚举字符串）
+    # 可用类型 - DISPLAY_NAME, NEIGE_ID
+    type: DISPLAY_NAME
+
+    # 映射变量列表
+    # 此处映射的变量将可用于转换器算法中
+    # 映射自 NBT NeigeItems.data
+    # 当被映射的键值不存在或为非 数值或四则表达式 时，将跳过映射
+    mappings:
+    - # 例：年份系数
+      # 变量名称（字符串）
+      into: "year"
+      # 映射源名称（字符串）
+      # 可使用 NBT NeigeItems.data 中的键作为占位符，格式为 ${占位符名称}
+      from: "年份"
+
+    # 条件列表（四则运算表达式列表）
+    # 当所有条件均为真时，才会执行转换器列表中的转换器
+    # 可用 mappings 中定义的变量
+    conditions:
+    - "1000 > year"
+    - "year >= 100"
+
+    # 转换列表
+    transforms:
+    - # 转换类型（枚举字符串）
+      # 可用类型 - LORE, NEIGE_DATA
+      type: LORE
+      # 匹配模式（正则表达式）
+      pattern: "(物理强度:)([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      # 替换模式（字符串）
+      # 使用用占位符 ${result} 来表示运算结果
+      replacement: "$1${result}$3"
+      # 匹配模式中实际匹配子字符串的匹配索引（可选）
+      # 在此例中，假设源字符串为：物理强度:200
+      # 则匹配索引 $1 的值为：200
+      # 即 val 为 200
+      # 若 $index 无法匹配或为 非数值或四则表达式 时，将抛出异常
+      # 忽略此项时 index 值默认为 0
+      index: 2
+      # 最终数值类型（枚举字符串）（可选）
+      # 可用类型 - LONG, DOUBLE
+      # 忽略此项时默认为 LONG
+      datatype: LONG
+      # 附加算法（四则运算表达式）（可选）
+      # 可用关键字：
+      # - val
+      # 可用 mappings 中定义的变量
+      # 忽略此项时默认为 val ，即不进行额外计算
+      algorithm: "val * year"
+
+    - type: NEIGE_DATA
+      # 数据源键名（字符串）
+      # type 为 LORE 时可选
+      # NBT NeigeItems.data 中的键名称
+      # 可使用 NBT NeigeItems.data 中的键作为占位符，格式为 ${占位符名称}
+      source: "属性表.物理强度词条.数值"
+      pattern: "[-+]?\\d+|\\d+\\.{0,1}\\d+"
+      replacement: "${result}"
+      datatype: LONG
+      algorithm: "val * year"
+
+    - type: LORE
+      pattern: "(物暴倍率:)([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      replacement: "$1${result}$3"
+      index: 2
+      datatype: DOUBLE
+      algorithm: "val * (year * 0.01)"
+
+    - type: NEIGE_DATA
+      source: "属性表.物暴倍率词条.数值"
+      pattern: "([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      replacement: "${result}$2"
+      index: 1
+      datatype: DOUBLE
+      algorithm: "val * (year * 0.01)"
+
+  - pattern: "灵骨"
+    type: NEIGE_ID
+
+    mappings:
+    - into: "quality"
+      from: "品质信息.${随机品质}.属性倍率"
+
+    conditions: []
+
+    transforms:
+    - type: LORE
+      pattern: "(法术强度:)([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      replacement: "$1${result}$3"
+      index: 2
+      datatype: LONG
+      algorithm: "val * quality"
+
+    - type: NEIGE_DATA
+      source: "属性表.法术强度词条.数值"
+      pattern: "[-+]?\\d+|\\d+\\.{0,1}\\d+"
+      replacement: "${result}"
+      datatype: LONG
+      algorithm: "val * quality"

@@ -1,0 +1,18 @@
+# noinspection YAMLSchemaValidation
+name: spirit-fix
+version: '${version}'
+main: pers.ketikai.minecraft.spigot.spiritfix.SpiritFix
+load: STARTUP
+authors:
+- ketikai
+depend:
+- minecraft-next
+- PlaceholderAPI
+- DragonCore
+- NeigeItems
+softdepend:
+- YeeGem
+commands:
+  spirit-fix:
+    aliases:
+    - s-fix

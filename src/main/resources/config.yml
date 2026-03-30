@@ -50,7 +50,7 @@ fixers:
       # 可用类型 - LORE, NEIGE_DATA
       type: LORE
       # 匹配模式（正则表达式）
-      pattern: "(物理强度:)([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      pattern: "(物理强度:)([-+]?\\d+\\.{0,1}\\d*)(.*)"
       # 替换模式（字符串）
       # 使用用占位符 ${result} 来表示运算结果
       replacement: "$1${result}$3"
@@ -78,13 +78,13 @@ fixers:
       # NBT NeigeItems.data 中的键名称
       # 可使用 NBT NeigeItems.data 中的键作为占位符，格式为 ${占位符名称}
       source: "属性表.物理强度词条.数值"
-      pattern: "[-+]?\\d+|\\d+\\.{0,1}\\d+"
+      pattern: "[-+]?\\d+\\.{0,1}\\d*"
       replacement: "${result}"
       datatype: LONG
       algorithm: "val * year"
 
     - type: LORE
-      pattern: "(物暴倍率:)([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      pattern: "(物暴倍率:)([-+]?\\d+\\.{0,1}\\d*)(.*)"
       replacement: "$1${result}$3"
       index: 2
       datatype: DOUBLE
@@ -92,7 +92,7 @@ fixers:
 
     - type: NEIGE_DATA
       source: "属性表.物暴倍率词条.数值"
-      pattern: "([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      pattern: "([-+]?\\d+\\.{0,1}\\d*)(.*)"
       replacement: "${result}$2"
       index: 1
       datatype: DOUBLE
@@ -109,7 +109,7 @@ fixers:
 
     transforms:
     - type: LORE
-      pattern: "(法术强度:)([-+]?\\d+|\\d+\\.{0,1}\\d+)(.*)"
+      pattern: "(法术强度:)([-+]?\\d+\\.{0,1}\\d*)(.*)"
       replacement: "$1${result}$3"
       index: 2
       datatype: LONG
@@ -117,7 +117,7 @@ fixers:
 
     - type: NEIGE_DATA
       source: "属性表.法术强度词条.数值"
-      pattern: "[-+]?\\d+|\\d+\\.{0,1}\\d+"
+      pattern: "[-+]?\\d+\\.{0,1}\\d*"
       replacement: "${result}"
       datatype: LONG
       algorithm: "val * quality"

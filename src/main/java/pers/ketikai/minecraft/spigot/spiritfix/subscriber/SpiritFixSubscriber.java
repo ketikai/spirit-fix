@@ -19,6 +19,7 @@
 package pers.ketikai.minecraft.spigot.spiritfix.subscriber;
 
 import eos.moe.dragoncore.api.FutureSlotAPI;
+import eos.moe.dragoncore.api.SlotAPI;
 import eos.moe.dragoncore.api.event.PlayerSlotUpdateEvent;
 import me.yeezhi.yeecore.internal.util.ItemUtil;
 import me.yeezhi.yeegem.YeeGem;
@@ -31,6 +32,7 @@ import net.minecraft.server.v1_12_R1.NBTTagList;
 import net.minecraft.server.v1_12_R1.NBTTagLong;
 import net.minecraft.server.v1_12_R1.NBTTagString;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.craftbukkit.v1_12_R1.inventory.CraftItemStack;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -71,6 +73,7 @@ import team.idealstate.sugar.next.databind.codec.Codec;
 import team.idealstate.sugar.next.stacktrace.StackTraceUtils;
 import team.idealstate.sugar.string.StringUtils;
 import team.idealstate.sugar.validate.annotation.NotNull;
+import team.idealstate.sugar.validate.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -79,6 +82,7 @@ import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentSkipListSet;
@@ -133,17 +137,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                         applyFixers(null, player, new MinecraftPlayerInventorySlot(inventory, i), inventory.getItem(i));
                     }
                 }
-                Map<String, ItemStack> map = null;
-                try {
-                    map = FutureSlotAPI.getAllSlotItem(player).get();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } catch (ExecutionException e) {
-                    Log.error(e);
-                }
-                if (map == null) {
-                    continue;
-                }
+                Map<String, ItemStack> map = SlotAPI.getCacheAllSlotItem(player);
                 for (Map.Entry<String, ItemStack> entry : map.entrySet()) {
                     applyFixers(null, player, dragonSlot(entry.getKey()), entry.getValue());
                 }
@@ -420,7 +414,10 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
     }
 
     private void applyFixers(
-            Class<?> eventType, @NotNull Player player, @NotNull Slot slot, @NotNull ItemStack itemStack) {
+            Class<?> eventType, @NotNull Player player, @NotNull Slot slot, @Nullable ItemStack itemStack) {
+        if (itemStack == null || Material.AIR.equals(itemStack.getType())) {
+            return;
+        }
         if (flag.get()) {
             return;
         }
@@ -436,6 +433,23 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
             }
             Map<String, Number> context = SpiritFixConfiguration.Variable.parseExpressionContext(player, configuration.getVariables());
             IYeeGemAPI gem = YeeGem.API;
+            net.minecraft.server.v1_12_R1.ItemStack nmsCopy = CraftItemStack.asNMSCopy(itemStack);
+            NBTTagCompound tag = nmsCopy.getTag();
+            if (tag != null) {
+                String yeeGem = tag.getString("YeeGem");
+                if (!yeeGem.isEmpty()) {
+                    if (yeeGem.contains("null")) {
+                        tag.setString("YeeGem", yeeGem
+                                .replaceAll("(\\[)\\n {2}null,(\\n)", "$1$2")
+                                .replaceAll("(,)\\n {2}null(\\n])", "$2")
+                                .replaceAll("(,\\n) {2}null,(\\n)", "$1")
+                        );
+                        nmsCopy.setTag(tag);
+                        itemStack = CraftItemStack.asBukkitCopy(nmsCopy);
+                        slot.setItemStack(player, itemStack);
+                    }
+                }
+            }
             List<GemSlot> gemSlots = gem.getGemSlots(itemStack);
             if (gemSlots.isEmpty()) {
                 ItemStack fixed = fix(fixers, context, player, itemStack);
@@ -444,8 +458,11 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                 }
                 return;
             }
-            boolean hasFixed = false;
+            List<GemTag> gemTags = new ArrayList<>(gemSlots.size());
             for (GemSlot gemSlot : gemSlots) {
+                if (gemSlot == null) {
+                    continue;
+                }
                 GemTag gemTag = gemSlot.getGemTag();
                 if (gemTag == null) {
                     continue;
@@ -455,11 +472,10 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                     continue;
                 }
                 gemTag.setRawGem(ItemUtil.INSTANCE.serializeToBase64(fixed));
-                gemSlot.setGemTag(gemTag);
-                hasFixed = true;
+                gemTags.add(gemTag);
             }
-            if (hasFixed) {
-                gem.setGems(itemStack, gemSlots.stream().map(GemSlot::getGemTag).collect(Collectors.toList()));
+            if (!gemTags.isEmpty()) {
+                gem.setGems(itemStack, gemTags);
                 slot.setItemStack(player, itemStack);
             }
         } catch (Throwable e) {

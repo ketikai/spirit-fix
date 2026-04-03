@@ -10,8 +10,7 @@ depend:
 - PlaceholderAPI
 - DragonCore
 - NeigeItems
-softdepend:
-- YeeGem
+- YeePlugins
 commands:
   spirit-fix:
     aliases:

@@ -18,9 +18,15 @@
 
 package pers.ketikai.minecraft.spigot.spiritfix.subscriber;
 
-import eos.moe.dragoncore.api.FutureSlotAPI;
 import eos.moe.dragoncore.api.SlotAPI;
 import eos.moe.dragoncore.api.event.PlayerSlotUpdateEvent;
+import me.yeezhi.soulringx.SoulRingX;
+import me.yeezhi.soulringx.api.ISoulRingXAPI;
+import me.yeezhi.soulringx.api.event.StoreItemAddEvent;
+import me.yeezhi.soulringx.api.event.StoreItemTakeEvent;
+import me.yeezhi.soulringx.core.entity.PlayerData;
+import me.yeezhi.soulringx.core.entity.SoulPage;
+import me.yeezhi.soulringx.core.entity.StoreItem;
 import me.yeezhi.yeecore.internal.util.ItemUtil;
 import me.yeezhi.yeegem.YeeGem;
 import me.yeezhi.yeegem.api.IYeeGemAPI;
@@ -45,6 +51,7 @@ import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -75,21 +82,18 @@ import team.idealstate.sugar.string.StringUtils;
 import team.idealstate.sugar.validate.annotation.NotNull;
 import team.idealstate.sugar.validate.annotation.Nullable;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentSkipListSet;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 @Subscriber
 public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initializable, Destroyable, SpiritFixConfiguration.Holder {
@@ -127,19 +131,37 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                 if (!joined.remove(uuid)) {
                     continue;
                 }
-                Player player = Bukkit.getPlayer(uuid);
-                if (player == null) {
-                    continue;
-                }
-                PlayerInventory inventory = player.getInventory();
-                if (inventory != null) {
-                    for (int i = 0; i < inventory.getSize(); i++) {
-                        applyFixers(null, player, new MinecraftPlayerInventorySlot(inventory, i), inventory.getItem(i));
+                try {
+                    Player player = Bukkit.getPlayer(uuid);
+                    if (player == null) {
+                        continue;
                     }
-                }
-                Map<String, ItemStack> map = SlotAPI.getCacheAllSlotItem(player);
-                for (Map.Entry<String, ItemStack> entry : map.entrySet()) {
-                    applyFixers(null, player, dragonSlot(entry.getKey()), entry.getValue());
+                    ISoulRingXAPI soulRingXAPI = SoulRingX.INSTANCE.getSoulRingXAPI();
+                    PlayerData data = soulRingXAPI.getPlayerData(player);
+                    Map<String, SoulPage> pages = data.getSoulPages();
+                    boolean changed = false;
+                    for (Map.Entry<String, SoulPage> entry : pages.entrySet()) {
+                        for (StoreItem storeItem : entry.getValue().getStoreItems()) {
+                            if (applyFixers(null, player, new SoulRingXListener.StoreItemSlot(storeItem), storeItem.getItemStack())) {
+                                changed = true;
+                            }
+                        }
+                    }
+                    if (changed) {
+                        soulRingXAPI.setPlayerData(player, data);
+                    }
+                    PlayerInventory inventory = player.getInventory();
+                    if (inventory != null) {
+                        for (int i = 0; i < inventory.getSize(); i++) {
+                            applyFixers(null, player, new MinecraftPlayerInventorySlot(inventory, i), inventory.getItem(i));
+                        }
+                    }
+                    Map<String, ItemStack> map = SlotAPI.getCacheAllSlotItem(player);
+                    for (Map.Entry<String, ItemStack> entry : map.entrySet()) {
+                        applyFixers(null, player, dragonSlot(entry.getKey()), entry.getValue());
+                    }
+                } catch (RuntimeException e) {
+                    joined.add(uuid);
                 }
             }
         }, 1L, 1L).getTaskId();
@@ -165,10 +187,133 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void on(ItemGiveEvent event) {
-        Player player = event.getPlayer();
-        Slot slot = new NeigeItemGiveSlot(event);
-        applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
+    public void on(PluginEnableEvent event) {
+        if ("SoulRingX".equalsIgnoreCase(event.getPlugin().getName())) {
+            Bukkit.getPluginManager().registerEvents(new SoulRingXListener(this), plugin);
+        }
+    }
+
+    public static final class SoulRingXListener implements Listener {
+
+        private final SpiritFixSubscriber subscriber;
+
+        public SoulRingXListener(@NotNull SpiritFixSubscriber subscriber) {
+            this.subscriber = subscriber;
+        }
+
+        @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+        public void on(StoreItemAddEvent event) {
+            Player player = Bukkit.getPlayerExact(event.getOwner());
+            if (player == null) {
+                return;
+            }
+            Slot slot = new StoreItemAddSlot(event);
+            subscriber.applyFixers(event.getClass(), player, slot, event.getItemStack());
+        }
+
+        @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+        public void on(StoreItemTakeEvent event) {
+            Player player = Bukkit.getPlayerExact(event.getOwner());
+            if (player == null) {
+                return;
+            }
+            Slot slot = new StoreItemTakeSlot(event);
+            subscriber.applyFixers(event.getClass(), player, slot, event.getItemStack());
+        }
+
+
+
+        private static final class StoreItemSlot extends AbstractSlot {
+
+            public static final String NAMESPACE = "store";
+            public static final String CODE = "item";
+            private final StoreItem storeItem;
+
+            public StoreItemSlot(@NotNull StoreItem storeItem) {
+                super(NAMESPACE, CODE);
+                this.storeItem = storeItem;
+            }
+
+            @Override
+            public void setItemStack(@NotNull Player player, @NotNull ItemStack itemStack) {
+                storeItem.setItemStack(itemStack);
+            }
+
+            @NotNull
+            @Override
+            public ItemStack getItemStack(@NotNull Player player) {
+                return storeItem.getItemStack();
+            }
+        }
+
+        private static final Field ITEM_STACK_HANDLE_FIELD;
+
+        static {
+            try {
+                ITEM_STACK_HANDLE_FIELD = CraftItemStack.class.getDeclaredField("handle");
+                ITEM_STACK_HANDLE_FIELD.setAccessible(true);
+            } catch (NoSuchFieldException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        private static final class StoreItemAddSlot extends AbstractSlot {
+
+            public static final String NAMESPACE = "store";
+            public static final String CODE = "item_add";
+            private final StoreItemAddEvent event;
+
+            public StoreItemAddSlot(@NotNull StoreItemAddEvent event) {
+                super(NAMESPACE, CODE);
+                this.event = event;
+            }
+
+            @Override
+            public void setItemStack(@NotNull Player player, @NotNull ItemStack itemStack) {
+                net.minecraft.server.v1_12_R1.ItemStack handle;
+                try {
+                    handle = (net.minecraft.server.v1_12_R1.ItemStack) ITEM_STACK_HANDLE_FIELD.get(event.getItemStack());
+                } catch (IllegalAccessException e) {
+                    throw new RuntimeException(e);
+                }
+                handle.setTag(CraftItemStack.asNMSCopy(itemStack).getTag());
+            }
+
+            @NotNull
+            @Override
+            public ItemStack getItemStack(@NotNull Player player) {
+                return event.getItemStack();
+            }
+        }
+
+        private static final class StoreItemTakeSlot extends AbstractSlot {
+
+            public static final String NAMESPACE = "store";
+            public static final String CODE = "item_take";
+            private final StoreItemTakeEvent event;
+
+            public StoreItemTakeSlot(@NotNull StoreItemTakeEvent event) {
+                super(NAMESPACE, CODE);
+                this.event = event;
+            }
+
+            @Override
+            public void setItemStack(@NotNull Player player, @NotNull ItemStack itemStack) {
+                net.minecraft.server.v1_12_R1.ItemStack handle;
+                try {
+                    handle = (net.minecraft.server.v1_12_R1.ItemStack) ITEM_STACK_HANDLE_FIELD.get(event.getItemStack());
+                } catch (IllegalAccessException e) {
+                    throw new RuntimeException(e);
+                }
+                handle.setTag(CraftItemStack.asNMSCopy(itemStack).getTag());
+            }
+
+            @NotNull
+            @Override
+            public ItemStack getItemStack(@NotNull Player player) {
+                return event.getItemStack();
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -413,23 +558,24 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         return itemStack;
     }
 
-    private void applyFixers(
+    private boolean applyFixers(
             Class<?> eventType, @NotNull Player player, @NotNull Slot slot, @Nullable ItemStack itemStack) {
         if (itemStack == null || Material.AIR.equals(itemStack.getType())) {
-            return;
+            return false;
         }
         if (flag.get()) {
-            return;
+            return false;
         }
+        boolean changed = false;
         try {
             flag.set(true);
             SpiritFixConfiguration configuration = this.configuration.get();
             if (configuration == null) {
-                return;
+                return false;
             }
             List<SpiritFixConfiguration.Fixer> fixers = configuration.getFixers();
             if (fixers.isEmpty() || fixers.stream().allMatch(it -> it.getTransformers().isEmpty() || it.getTransformers().stream().allMatch(it0 -> it0.getTransforms().isEmpty()))) {
-                return;
+                return false;
             }
             Map<String, Number> context = SpiritFixConfiguration.Variable.parseExpressionContext(player, configuration.getVariables());
             IYeeGemAPI gem = YeeGem.API;
@@ -447,6 +593,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                         nmsCopy.setTag(tag);
                         itemStack = CraftItemStack.asBukkitCopy(nmsCopy);
                         slot.setItemStack(player, itemStack);
+                        changed = true;
                     }
                 }
             }
@@ -455,8 +602,9 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                 ItemStack fixed = fix(fixers, context, player, itemStack);
                 if (fixed != null) {
                     slot.setItemStack(player, fixed);
+                    return true;
                 }
-                return;
+                return changed;
             }
             List<GemTag> gemTags = new ArrayList<>(gemSlots.size());
             for (GemSlot gemSlot : gemSlots) {
@@ -477,12 +625,14 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
             if (!gemTags.isEmpty()) {
                 gem.setGems(itemStack, gemTags);
                 slot.setItemStack(player, itemStack);
+                return true;
             }
         } catch (Throwable e) {
             Log.error(e);
         } finally {
             flag.remove();
         }
+        return changed;
     }
 
     private static final class NeigeItemGiveSlot extends AbstractSlot {

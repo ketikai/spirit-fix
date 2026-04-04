@@ -20,6 +20,7 @@ package pers.ketikai.minecraft.spigot.spiritfix.subscriber;
 
 import eos.moe.dragoncore.api.SlotAPI;
 import eos.moe.dragoncore.api.event.PlayerSlotUpdateEvent;
+import lombok.NonNull;
 import me.yeezhi.soulringx.SoulRingX;
 import me.yeezhi.soulringx.api.ISoulRingXAPI;
 import me.yeezhi.soulringx.api.event.StoreItemAddEvent;
@@ -94,6 +95,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Subscriber
 public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initializable, Destroyable, SpiritFixConfiguration.Holder {
@@ -402,14 +404,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         if (tag == null) {
             return null;
         }
-        NBTBase compound = tag.get(ID);
-        if (!(compound instanceof NBTTagList)) {
-            compound = new NBTTagList();
-        }
-        NBTTagList list = (NBTTagList) compound;
-        if (!list.isEmpty() && list.i(0).getTypeId() != new NBTTagLong(1).getTypeId()) {
-            list = new NBTTagList();
-        }
+        NBTTagList list = tag.getList(ID, new NBTTagLong(0L).getTypeId());
         Set<Long> applies = new LinkedHashSet<>(fixers.size());
         F: for (SpiritFixConfiguration.Fixer fixer : fixers) {
             long id = fixer.getId();
@@ -571,16 +566,40 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
             flag.set(true);
             SpiritFixConfiguration configuration = this.configuration.get();
             if (configuration == null) {
-                return false;
+                return changed;
             }
             List<SpiritFixConfiguration.Fixer> fixers = configuration.getFixers();
-            if (fixers.isEmpty() || fixers.stream().allMatch(it -> it.getTransformers().isEmpty() || it.getTransformers().stream().allMatch(it0 -> it0.getTransforms().isEmpty()))) {
-                return false;
-            }
-            Map<String, Number> context = SpiritFixConfiguration.Variable.parseExpressionContext(player, configuration.getVariables());
-            IYeeGemAPI gem = YeeGem.API;
             net.minecraft.server.v1_12_R1.ItemStack nmsCopy = CraftItemStack.asNMSCopy(itemStack);
             NBTTagCompound tag = nmsCopy.getTag();
+            if (tag != null) {
+                List<Long> list = tag.getList(ID, new NBTTagLong(0L).getTypeId()).list.stream().map(it -> ((NBTTagLong) it).d()).collect(Collectors.toList());
+                if (list.isEmpty()) {
+                    tag.remove(ID);
+                    nmsCopy.setTag(tag);
+                    itemStack = CraftItemStack.asBukkitCopy(nmsCopy);
+                    slot.setItemStack(player, itemStack);
+                    changed = true;
+                } else {
+                    Set<Long> collect = fixers.stream().map(SpiritFixConfiguration.Fixer::getId).collect(Collectors.toSet());
+                    if (list.removeIf(it -> !collect.contains(it))) {
+                        if (list.isEmpty()) {
+                            tag.remove(ID);
+                        } else {
+                            NBTTagList tagList = new NBTTagList();
+                            list.forEach(it -> tagList.add(new NBTTagLong(it)));
+                            tag.set(ID, tagList);
+                        }
+                        nmsCopy.setTag(tag);
+                        itemStack = CraftItemStack.asBukkitCopy(nmsCopy);
+                        slot.setItemStack(player, itemStack);
+                        changed = true;
+                    }
+                }
+            }
+            if (fixers.isEmpty()) {
+                return changed;
+            }
+            Map<String, Number> context = SpiritFixConfiguration.Variable.parseExpressionContext(player, configuration.getVariables());
             if (tag != null) {
                 String yeeGem = tag.getString("YeeGem");
                 if (!yeeGem.isEmpty()) {
@@ -597,6 +616,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
                     }
                 }
             }
+            IYeeGemAPI gem = YeeGem.API;
             List<GemSlot> gemSlots = gem.getGemSlots(itemStack);
             if (gemSlots.isEmpty()) {
                 ItemStack fixed = fix(fixers, context, player, itemStack);

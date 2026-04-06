@@ -40,14 +40,17 @@ import net.minecraft.server.v1_12_R1.NBTTagLong;
 import net.minecraft.server.v1_12_R1.NBTTagString;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.craftbukkit.v1_12_R1.inventory.CraftItemStack;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDropItemEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCreativeEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -66,7 +69,9 @@ import pers.ketikai.minecraft.spigot.spiritfix.slot.AbstractSlot;
 import pers.ketikai.minecraft.spigot.spiritfix.slot.DragonSlot;
 import pers.ketikai.minecraft.spigot.spiritfix.slot.MinecraftSlot;
 import pers.ketikai.minecraft.spigot.spiritfix.slot.Slot;
+import pers.neige.neigeitems.event.ItemDropEvent;
 import pers.neige.neigeitems.event.ItemGiveEvent;
+import pers.neige.neigeitems.event.ItemPackDropEvent;
 import pers.neige.neigeitems.event.ItemPackGiveEvent;
 import team.idealstate.sugar.logging.Log;
 import team.idealstate.sugar.next.boot.jackson.codec.json.JacksonJsonCodec;
@@ -188,7 +193,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         joined.remove(event.getPlayer().getUniqueId());
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(PluginEnableEvent event) {
         if ("SoulRingX".equalsIgnoreCase(event.getPlugin().getName())) {
             Bukkit.getPluginManager().registerEvents(new SoulRingXListener(this), plugin);
@@ -203,7 +208,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
             this.subscriber = subscriber;
         }
 
-        @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void on(StoreItemAddEvent event) {
             Player player = Bukkit.getPlayerExact(event.getOwner());
             if (player == null) {
@@ -213,7 +218,7 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
             subscriber.applyFixers(event.getClass(), player, slot, event.getItemStack());
         }
 
-        @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void on(StoreItemTakeEvent event) {
             Player player = Bukkit.getPlayerExact(event.getOwner());
             if (player == null) {
@@ -318,7 +323,14 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void on(ItemGiveEvent event) {
+        Player player = event.getPlayer();
+        Slot slot = new NeigeItemGiveSlot(event);
+        applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(ItemPackGiveEvent event) {
         Player player = event.getPlayer();
         int size = event.getItemStacks().size();
@@ -328,7 +340,38 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void on(ItemDropEvent event) {
+        OfflinePlayer parser = event.getParser();
+        if (parser == null) {
+            return;
+        }
+        Player player = parser.getPlayer();
+        if (player == null) {
+            return;
+        }
+        Slot slot = new NeigeItemDropSlot(event);
+        applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void on(ItemPackDropEvent event) {
+        OfflinePlayer parser = event.getParser();
+        if (parser == null) {
+            return;
+        }
+        Player player = parser.getPlayer();
+        if (player == null) {
+            return;
+        }
+        int size = event.getItemStacks().size();
+        for (int i = 0; i < size; i++) {
+            Slot slot = new NeigeItemPackDropSlot(event, i);
+            applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(InventoryClickEvent event) {
         Inventory clickedInventory = event.getClickedInventory();
         if (clickedInventory == null) {
@@ -343,26 +386,26 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(InventoryCreativeEvent event) {
         on((InventoryClickEvent) event);
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(PlayerSwapHandItemsEvent event) {
         Player player = event.getPlayer();
         Slot slot = new MinecraftSwapHandSlot(event);
         applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(PlayerItemHeldEvent event) {
         Player player = event.getPlayer();
         Slot slot = minecraftSlot(event.getNewSlot());
         applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(EntityPickupItemEvent event) {
         if (!(event.getEntity() instanceof Player)) {
             return;
@@ -372,7 +415,14 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void on(PlayerDropItemEvent event) {
+        Player player = event.getPlayer();
+        Slot slot = new MinecraftDropSlot(event);
+        applyFixers(event.getClass(), player, slot, slot.getItemStack(player));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void on(PlayerSlotUpdateEvent event) {
         String identifier = event.getIdentifier();
         if (identifier == null) {
@@ -703,6 +753,54 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         }
     }
 
+    private static final class NeigeItemDropSlot extends AbstractSlot {
+
+        public static final String NAMESPACE = "neige";
+        public static final String CODE = "item_drop";
+        private final ItemDropEvent event;
+
+        public NeigeItemDropSlot(@NotNull ItemDropEvent event) {
+            super(NAMESPACE, CODE);
+            this.event = event;
+        }
+
+        @Override
+        public void setItemStack(@NotNull Player player, @NotNull ItemStack itemStack) {
+            event.setItemStack(itemStack);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack getItemStack(@NotNull Player player) {
+            return event.getItemStack();
+        }
+    }
+
+    private static final class NeigeItemPackDropSlot extends AbstractSlot {
+
+        public static final String NAMESPACE = "neige";
+        public static final String CODE = "item_pack_drop";
+        private final ItemPackDropEvent event;
+        private final int index;
+
+        public NeigeItemPackDropSlot(@NotNull ItemPackDropEvent event, int index) {
+            super(NAMESPACE, CODE);
+            this.event = event;
+            this.index = index;
+        }
+
+        @Override
+        public void setItemStack(@NotNull Player player, @NotNull ItemStack itemStack) {
+            event.getItemStacks().set(index, itemStack);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack getItemStack(@NotNull Player player) {
+            return event.getItemStacks().get(index);
+        }
+    }
+
     private static final class MinecraftInventoryClickSlot extends AbstractSlot {
 
         public static final String NAMESPACE = MinecraftSlot.NAMESPACE;
@@ -769,6 +867,29 @@ public class SpiritFixSubscriber implements Listener, ContextHolderAware, Initia
         @Override
         public ItemStack getItemStack(@NotNull Player player) {
             return event.getItem().getItemStack();
+        }
+    }
+
+    private static final class MinecraftDropSlot extends AbstractSlot {
+
+        public static final String NAMESPACE = MinecraftSlot.NAMESPACE;
+        public static final String CODE = "drop";
+        private final PlayerDropItemEvent event;
+
+        public MinecraftDropSlot(@NotNull PlayerDropItemEvent event) {
+            super(NAMESPACE, CODE);
+            this.event = event;
+        }
+
+        @Override
+        public void setItemStack(@NotNull Player player, @NotNull ItemStack itemStack) {
+            event.getItemDrop().setItemStack(itemStack);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack getItemStack(@NotNull Player player) {
+            return event.getItemDrop().getItemStack();
         }
     }
 
